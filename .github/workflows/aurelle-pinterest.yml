@@ -1,0 +1,57 @@
+name: Aurelle Style Pinterest
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish pins to Pinterest (leave unchecked for a safe dry run)"
+        required: true
+        type: boolean
+        default: false
+  schedule:
+    - cron: "30 4 * * *" # 10:00 IST daily; publishing is gated by AURELLE_AUTO_PUBLISH
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aurelle-pinterest
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    if: github.event_name == 'workflow_dispatch' || vars.AURELLE_AUTO_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: aurelle-pinterest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: Validate and create pins
+        env:
+          PINTEREST_ACCESS_TOKEN: ${{ secrets.PINTEREST_ACCESS_TOKEN }}
+          PINTEREST_BOARD_ID: ${{ secrets.PINTEREST_BOARD_ID }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || (github.event_name == 'schedule' && vars.AURELLE_AUTO_PUBLISH == 'true') }}
+        run: |
+          if [ "$PUBLISH" = "true" ]; then
+            python pinterest_automation.py --publish
+          else
+            python pinterest_automation.py
+          fi
+      - name: Upload generated pins and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aurelle-pinterest-output
+          path: aurelle-pinterest/output/
+          if-no-files-found: ignore
+          retention-days: 14
